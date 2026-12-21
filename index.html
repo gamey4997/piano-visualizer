@@ -826,15 +826,8 @@ function frame(now){
 resize();
 requestAnimationFrame(frame);
 
-// idle demo so the screen isn't empty before you play
-let demoT = 0, played = false;
-const demoNotes = [48, 52, 55, 60, 63, 67, 70, 72, 67, 60];
-const origOn = noteOn;
-setInterval(() => {
-  if (played) return;
-  const n = demoNotes[demoT++ % demoNotes.length];
-  origOn(n, 50 + Math.random() * 60); setTimeout(() => release(n, true), 180 + Math.random() * 400);
-}, 380);
+// no idle demo: screen stays empty until you play
+let played = false;
 addEventListener('keydown', () => played = true, { once: true });
 const markPlayed = () => played = true;
 // stop demo on first real MIDI note
