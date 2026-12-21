@@ -62,7 +62,7 @@ kbd{background:#2a0a3d;padding:1px 5px;border:1px solid #7dff3a}
 
 <div id="help">
   <h2>Carpet Keys</h2>
-  Play your MIDI piano, or test with the computer keys: <kbd>A</kbd> to <kbd>;</kbd> are white keys, <kbd>W E T Y U O P</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift octave, <kbd>Space</kbd> is the sustain pedal. Drums: anything on MIDI channel 10 gets drum animations (test with <kbd>1</kbd> kick, <kbd>2</kbd> snare, <kbd>3</kbd> clap, <kbd>4</kbd> hat, <kbd>5</kbd> open hat, <kbd>6</kbd> tom, <kbd>7</kbd> crash, <kbd>8</kbd> ride). Each key always makes the same shape. <kbd>Up</kbd> keeps the look of the last key you played, <kbd>Down</kbd> gives that key a new look (saved in this browser). <kbd>H</kbd> hides the buttons, <kbd>F</kbd> is fullscreen.
+  Play your MIDI piano, or test with the computer keys: <kbd>A</kbd> to <kbd>;</kbd> are white keys, <kbd>W E T Y U O P</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift octave, <kbd>Space</kbd> is the sustain pedal. Drums: with Audio in on, hits are sorted by sound (low punch, snap, tick, splash, tom) and get their own shapes; MIDI channel 10 notes just help with timing (test with <kbd>1</kbd> kick, <kbd>2</kbd> snare, <kbd>3</kbd> clap, <kbd>4</kbd> hat, <kbd>5</kbd> open hat, <kbd>6</kbd> tom, <kbd>7</kbd> crash, <kbd>8</kbd> ride). Each key always makes the same shape. <kbd>Up</kbd> keeps the look of the last key you played, <kbd>Down</kbd> gives that key a new look (saved in this browser). <kbd>H</kbd> hides the buttons, <kbd>F</kbd> is fullscreen.
   <h2 style="margin-top:12px">Hook up Ableton</h2>
   <ol>
     <li>Install <a href="https://www.tobias-erichsen.de/software/loopmidi.html" target="_blank" rel="noopener">loopMIDI</a> and click <code>+</code> to make a port.</li>
@@ -241,8 +241,33 @@ const rings = [];
 const drums = [];
 const DRUM = { 35:'kick', 36:'kick', 37:'snare', 38:'snare', 40:'snare', 39:'clap', 42:'chat', 44:'chat', 46:'ohat',
   41:'tom', 43:'tom', 45:'tom', 47:'tom', 48:'tom', 50:'tom', 49:'crash', 52:'crash', 55:'crash', 57:'crash', 51:'ride', 53:'ride', 59:'ride' };
+// drums are sorted by how they SOUND (from audio in), not by which note they're on.
+// A channel-10 MIDI note is only a timing cue; the audio decides what kind of hit it was.
+let lastDrumT = -1e9, lastPianoT = -1e9, lastOnsetT = -1e9, pendingHigh = null;
+const fluxHist = []; let prevSpec = null;
 function drumHit(n, vel){
-  const v = vel / 127, type = DRUM[n] || 'hit';
+  const now = performance.now(), v = vel / 127;
+  if (now - lastDrumT < 90) return;                 // audio already caught this hit
+  const guess = () => { if (performance.now() - lastDrumT > 100) { drumFx(DRUM[n] || 'hit', v, n); lastDrumT = performance.now(); } };
+  if (audio.on) setTimeout(guess, 110);             // give the audio a moment to classify it, else fall back
+  else guess();
+}
+function onsetAudio(f){
+  const now = performance.now();
+  if (now - lastPianoT < 70 || now - lastDrumT < 90) return;   // a piano key, or already handled
+  const tot = f.dSub + f.dLow + f.dMid + f.dHi + 1e-6;
+  const sSub = f.dSub / tot, sLow = f.dLow / tot, sMid = f.dMid / tot, sHi = f.dHi / tot;
+  const v = Math.max(.3, Math.min(1, tot * 3.5));
+  let type;
+  if (sSub > .36 && f.dSub > .04) type = 'kick';                 // low and punchy
+  else if (sHi > .45 && sMid < .3) type = 'chat';                // bright and short (may turn into a splash)
+  else if (sMid + sHi > .6 && sHi > .18) type = v > .8 && Math.random() < .4 ? 'clap' : 'snare';  // snappy noise
+  else if (sLow > .3) type = 'tom';                              // mid, tonal
+  else type = sHi > sMid ? 'chat' : 'snare';
+  drumFx(type, v); lastDrumT = now;
+  if (type === 'chat') pendingHigh = { t: now, hi0: f.hi, v };
+}
+function drumFx(type, v, n){
   const cx = W / 2, floor = KB_Y - 2;
   if (type === 'kick'){
     drums.push({ type, x: cx, y: floor, r: 4, sp: 260 + v * 260, life: 1, v, col: PAL.violet });
@@ -260,7 +285,7 @@ function drumHit(n, vel){
     for (let i = 0; i < n2 * (.5 + v); i++) sparks.push({ x: W * side + (Math.random() - .5) * W * (type === 'ohat' ? .4 : .12), y: H * (.08 + Math.random() * .2), vx: (Math.random() - .5) * 30, vy: (Math.random() - .5) * 20, life: type === 'ohat' ? .6 + Math.random() * .8 : .15 + Math.random() * .2, col: Math.random() < .5 ? PAL.cyan : PAL.lime });
     if (type === 'ohat') drums.push({ type, x: W * side, y: H * .17, w: W * .4 * (.6 + v * .6), life: 1, v, col: PAL.cyan });
   } else if (type === 'tom'){
-    const order = [41, 43, 45, 47, 48, 50], i = Math.max(0, order.indexOf(n));
+    const order = [41, 43, 45, 47, 48, 50], i = n === undefined || order.indexOf(n) < 0 ? Math.random() * order.length | 0 : order.indexOf(n);
     drums.push({ type, x: W * (.15 + i * .14), y: H * .45, r: 3, sp: 110 + v * 90, life: 1, v, col: RAMP[2 + i] });
     shake = Math.max(shake, 1 + v * 2);
   } else if (type === 'crash' || type === 'ride'){
@@ -268,7 +293,7 @@ function drumHit(n, vel){
     const n2 = type === 'crash' ? 70 : 15;
     for (let i = 0; i < n2 * (.5 + v); i++){ const a = Math.random() * Math.PI; sparks.push({ x: cx, y: H * .12, vx: Math.cos(a) * (40 + Math.random() * 160), vy: Math.sin(a) * (20 + Math.random() * 60), life: .5 + Math.random() * 1.2, col: Math.random() < .5 ? PAL.yellow : '#ffffff', dust: true }); }
   } else {
-    drums.push({ type: 'tom', x: W * (.1 + Math.random() * .8), y: H * (.25 + Math.random() * .4), r: 2, sp: 90 + v * 60, life: 1, v, col: noteColor(n + 24) });
+    drums.push({ type: 'tom', x: W * (.1 + Math.random() * .8), y: H * (.25 + Math.random() * .4), r: 2, sp: 90 + v * 60, life: 1, v, col: noteColor((n || 60) + 24) });
   }
 }
 function drawDrums(dt){
@@ -353,6 +378,7 @@ let audio = { on: false, bass: 0, mid: 0, high: 0 };
 const keyGlow = new Float32Array(128);
 
 function noteOn(n, vel){
+  lastPianoT = performance.now();
   const k = keyFor(n); if (!k) return;
   const v = vel / 127;
   // every key has its own fixed signature: same key, same animation. Velocity scales size and brightness, holding stretches it
@@ -486,6 +512,22 @@ function readAudio(){
   const hz = actx.sampleRate / analyser.fftSize;
   const band = (a, b) => { let s = 0, c = 0; for (let i = Math.max(1, a / hz | 0); i <= Math.min(fbuf.length - 1, b / hz | 0); i++){ s += fbuf[i]; c++; } return c ? s / c / 255 : 0; };
   const nb = band(30, 200), nm = band(250, 2000), nh = band(3000, 12000);
+  // onset detection (spectral flux) and per-band jumps, used to sort drum hits by sound
+  const sub = band(30, 120), lowm = band(120, 400), mid = band(400, 2500), hi = band(5000, 14000);
+  if (prevSpec){
+    let flux = 0; for (let i = 1; i < fbuf.length; i++){ const d = fbuf[i] - prevSpec.raw[i]; if (d > 0) flux += d; }
+    flux /= fbuf.length * 255;
+    fluxHist.push(flux); if (fluxHist.length > 40) fluxHist.shift();
+    const mean = fluxHist.reduce((a, b) => a + b, 0) / fluxHist.length;
+    const now = performance.now();
+    if (flux > mean * 1.7 + .01 && now - lastOnsetT > 90){
+      lastOnsetT = now;
+      onsetAudio({ dSub: Math.max(0, sub - prevSpec.sub), dLow: Math.max(0, lowm - prevSpec.lowm), dMid: Math.max(0, mid - prevSpec.mid), dHi: Math.max(0, hi - prevSpec.hi), hi });
+    }
+    // a bright hit that keeps ringing is a cymbal splash, not a tick
+    if (pendingHigh && now - pendingHigh.t > 140){ if (hi > pendingHigh.hi0 * .7 && hi > .15) drumFx(Math.random() < .5 ? 'crash' : 'ohat', pendingHigh.v); pendingHigh = null; }
+  }
+  prevSpec = { raw: fbuf.slice(), sub, lowm, mid, hi };
   // bass hit detection
   if (nb - audio.bass > .12 && nb > .45){ shake = Math.max(shake, 2 + nb * 3); bassPulse = Math.min(1, bassPulse + .5); }
   audio.bass += (nb - audio.bass) * .4; audio.mid += (nm - audio.mid) * .3; audio.high += (nh - audio.high) * .3;
@@ -502,8 +544,8 @@ addEventListener('keydown', e => {
   if (k === 'z'){ oct = Math.max(24, oct - 12); return; }
   if (k === 'x'){ oct = Math.min(96, oct + 12); return; }
   if (k === ' '){ e.preventDefault(); if (!e.repeat) setSustain(true); return; }
-  const DK = { '1': 36, '2': 38, '3': 39, '4': 42, '5': 46, '6': 45, '7': 49, '8': 51 };
-  if (DK[e.key] && !e.repeat){ played = true; drumHit(DK[e.key], e.shiftKey ? 127 : 100); return; }
+  const DK = { '1': 'kick', '2': 'snare', '3': 'clap', '4': 'chat', '5': 'ohat', '6': 'tom', '7': 'crash', '8': 'ride' };
+  if (DK[e.key] && !e.repeat){ played = true; drumFx(DK[e.key], e.shiftKey ? 1 : .8); lastDrumT = performance.now(); return; }
   if (e.key === 'ArrowUp' || e.key === '=' || e.key === '+'){ e.preventDefault(); rate(true); return; }
   if (e.key === 'ArrowDown' || e.key === '-'){ e.preventDefault(); rate(false); return; }
   if (k === 'h' && e.shiftKey === false && !(k in KMAP)){ return; }
