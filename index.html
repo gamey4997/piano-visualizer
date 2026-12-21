@@ -43,7 +43,7 @@ kbd{background:#2a0a3d;padding:1px 5px;border:1px solid #7dff3a}
 
 <div id="ui">
   <button id="bMidi">Connect MIDI</button>
-  <select id="sMidi" aria-label="MIDI input"><option value="all">All MIDI inputs</option></select>
+  <select id="sMidi" aria-label="MIDI input"><option value="">Pick a MIDI input</option></select>
   <button id="bAudio" class="ghost">Audio in: off</button>
   <select id="sAudio" aria-label="Audio input" hidden></select>
   <button id="bFull" class="ghost">Fullscreen</button>
@@ -68,7 +68,7 @@ kbd{background:#2a0a3d;padding:1px 5px;border:1px solid #7dff3a}
     <li>Install <a href="https://www.tobias-erichsen.de/software/loopmidi.html" target="_blank" rel="noopener">loopMIDI</a> and click <code>+</code> to make a port.</li>
     <li>In Ableton: Preferences &gt; Link, Tempo &amp; MIDI. Find the loopMIDI port under Output and turn on Track.</li>
     <li>On a MIDI track, set MIDI To to the loopMIDI port (or play your piano into a track monitored to it).</li>
-    <li>Here, click Connect MIDI. It listens to every input at once, or pick one from the list.</li>
+    <li>Here, click Connect MIDI and pick the loopMIDI port (it picks one named Visualizer by itself). It only opens the input you pick, so Ableton keeps your keyboard.</li>
   </ol>
   Audio in: click it, allow the mic, then pick your line-in or Stereo Mix so bass pulses the screen.
   <div style="margin-top:10px"><button id="bClose">Got it</button></div>
@@ -426,7 +426,6 @@ const sMidi = document.getElementById('sMidi');
 const status = document.getElementById('status');
 let midi = null;
 function onMsg(e){
-  if (sMidi.value !== 'all' && e.currentTarget.id !== sMidi.value) return;
   const [st, d1, d2] = e.data; const cmd = st & 0xf0;
   played = true;
   // channel 10 (index 9) is drums: kicks, snares and hats get their own animations
@@ -436,19 +435,28 @@ function onMsg(e){
   else if (cmd === 0xb0 && d1 === 64) setSustain(d2 >= 64);
   else if (cmd === 0xb0 && (d1 === 123 || d1 === 120)) { for (const n of [...held.keys()]) release(n, true); }
 }
+// On Windows only one app can open a MIDI device, so only open the input that's picked
+// (saved in this browser). With nothing saved, use the loopMIDI port named "Visualizer" and leave the keyboard to Ableton.
+const MKEY = 'pianoViz.midiIn';
+function savedMidi(){ try { return localStorage.getItem(MKEY) || ''; } catch (x) { return ''; } }
 function bindMidi(){
-  const names = [];
-  const cur = sMidi.value;
-  sMidi.innerHTML = '<option value="all">All MIDI inputs</option>';
-  midi.inputs.forEach(inp => {
-    inp.onmidimessage = onMsg;
-    names.push(inp.name);
-    const o = document.createElement('option'); o.value = inp.id; o.textContent = inp.name; sMidi.appendChild(o);
+  const ins = []; midi.inputs.forEach(inp => ins.push(inp));
+  let want = savedMidi();
+  if (!want){ const v = ins.find(i => /visualizer/i.test(i.name)); want = v ? v.name : ''; }
+  sMidi.innerHTML = '<option value="">Pick a MIDI input</option>' + ins.map(i => '<option value="' + i.name.replace(/[<>&"]/g, '') + '">' + i.name.replace(/[<>&]/g, '') + '</option>').join('') + '<option value="__all">All inputs (locks them from other apps)</option>';
+  sMidi.value = [...sMidi.options].some(o => o.value === want) ? want : '';
+  const pick = sMidi.value, used = [];
+  ins.forEach(inp => {
+    const on = pick === '__all' || inp.name.replace(/[<>&"]/g, '') === pick;
+    if (on){ inp.onmidimessage = onMsg; used.push(inp.name); }
+    else { inp.onmidimessage = null; if (inp.connection === 'open') inp.close().catch(() => {}); }
   });
-  if ([...sMidi.options].some(o => o.value === cur)) sMidi.value = cur;
-  status.textContent = names.length ? 'MIDI connected: ' + names.join(', ') : 'No MIDI devices found. Close Ableton or other apps using the keyboard, then click Connect MIDI.';
-  bMidi.textContent = names.length ? 'MIDI on' : 'Connect MIDI';
+  if (!ins.length) status.textContent = 'No MIDI devices found. Close Ableton or other apps using the keyboard, then click Connect MIDI.';
+  else if (!used.length) status.textContent = 'MIDI: pick an input from the list (use your loopMIDI port so Ableton keeps the keyboard).';
+  else status.textContent = 'MIDI listening to: ' + used.join(', ');
+  bMidi.textContent = used.length ? 'MIDI on' : 'Connect MIDI';
 }
+sMidi.addEventListener('change', () => { try { localStorage.setItem(MKEY, sMidi.value); } catch (x) {} if (midi) bindMidi(); });
 async function connectMidi(){
   if (!navigator.requestMIDIAccess){ status.textContent = 'MIDI: this browser has no Web MIDI. Use Chrome or Edge.'; return; }
   try {
