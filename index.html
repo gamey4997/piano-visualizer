@@ -62,7 +62,7 @@ kbd{background:#2a0a3d;padding:1px 5px;border:1px solid #7dff3a}
 
 <div id="help">
   <h2>Carpet Keys</h2>
-  Play your MIDI piano, or test with the computer keys: <kbd>A</kbd> to <kbd>;</kbd> are white keys, <kbd>W E T Y U O P</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift octave, <kbd>Space</kbd> is the sustain pedal. Each key always makes the same shape. <kbd>Up</kbd> keeps the look of the last key you played, <kbd>Down</kbd> gives that key a new look (saved in this browser). <kbd>H</kbd> hides the buttons, <kbd>F</kbd> is fullscreen.
+  Play your MIDI piano, or test with the computer keys: <kbd>A</kbd> to <kbd>;</kbd> are white keys, <kbd>W E T Y U O P</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift octave, <kbd>Space</kbd> is the sustain pedal. Drums: anything on MIDI channel 10 gets drum animations (test with <kbd>1</kbd> kick, <kbd>2</kbd> snare, <kbd>3</kbd> clap, <kbd>4</kbd> hat, <kbd>5</kbd> open hat, <kbd>6</kbd> tom, <kbd>7</kbd> crash, <kbd>8</kbd> ride). Each key always makes the same shape. <kbd>Up</kbd> keeps the look of the last key you played, <kbd>Down</kbd> gives that key a new look (saved in this browser). <kbd>H</kbd> hides the buttons, <kbd>F</kbd> is fullscreen.
   <h2 style="margin-top:12px">Hook up Ableton</h2>
   <ol>
     <li>Install <a href="https://www.tobias-erichsen.de/software/loopmidi.html" target="_blank" rel="noopener">loopMIDI</a> and click <code>+</code> to make a port.</li>
@@ -237,6 +237,73 @@ function crumble(b){
 }
 const sparks = [];
 const rings = [];
+// ---------- drums (MIDI channel 10, General MIDI note numbers) ----------
+const drums = [];
+const DRUM = { 35:'kick', 36:'kick', 37:'snare', 38:'snare', 40:'snare', 39:'clap', 42:'chat', 44:'chat', 46:'ohat',
+  41:'tom', 43:'tom', 45:'tom', 47:'tom', 48:'tom', 50:'tom', 49:'crash', 52:'crash', 55:'crash', 57:'crash', 51:'ride', 53:'ride', 59:'ride' };
+function drumHit(n, vel){
+  const v = vel / 127, type = DRUM[n] || 'hit';
+  const cx = W / 2, floor = KB_Y - 2;
+  if (type === 'kick'){
+    drums.push({ type, x: cx, y: floor, r: 4, sp: 260 + v * 260, life: 1, v, col: PAL.violet });
+    drums.push({ type, x: cx, y: floor, r: 2, sp: 170 + v * 160, life: 1, v, col: PAL.magenta });
+    shake = Math.max(shake, 3 + v * 5); bassPulse = 1; flash = Math.min(1, flash + .3 * v);
+  } else if (type === 'snare' || type === 'clap'){
+    const hits = type === 'clap' ? 3 : 1;
+    for (let h = 0; h < hits; h++){
+      const x = cx + (Math.random() - .5) * W * (type === 'clap' ? .5 : .25), y = H * (.3 + Math.random() * .25);
+      drums.push({ type, x, y, rays: 10 + (Math.random() * 8 | 0), rot: Math.random() * 6.28, len: 18 + v * 40 * (type === 'clap' ? .6 : 1), life: 1, v, col: type === 'clap' ? PAL.yellow : '#ffffff', col2: PAL.teal });
+    }
+    flash = Math.min(1, flash + .45 * v);
+  } else if (type === 'chat' || type === 'ohat'){
+    const side = Math.random() < .5 ? .2 : .8, n2 = type === 'ohat' ? 40 : 12;
+    for (let i = 0; i < n2 * (.5 + v); i++) sparks.push({ x: W * side + (Math.random() - .5) * W * (type === 'ohat' ? .4 : .12), y: H * (.08 + Math.random() * .2), vx: (Math.random() - .5) * 30, vy: (Math.random() - .5) * 20, life: type === 'ohat' ? .6 + Math.random() * .8 : .15 + Math.random() * .2, col: Math.random() < .5 ? PAL.cyan : PAL.lime });
+    if (type === 'ohat') drums.push({ type, x: W * side, y: H * .17, w: W * .4 * (.6 + v * .6), life: 1, v, col: PAL.cyan });
+  } else if (type === 'tom'){
+    const order = [41, 43, 45, 47, 48, 50], i = Math.max(0, order.indexOf(n));
+    drums.push({ type, x: W * (.15 + i * .14), y: H * .45, r: 3, sp: 110 + v * 90, life: 1, v, col: RAMP[2 + i] });
+    shake = Math.max(shake, 1 + v * 2);
+  } else if (type === 'crash' || type === 'ride'){
+    drums.push({ type, x: cx + (Math.random() - .5) * W * .3, y: H * .12, r: 6, sp: type === 'crash' ? 200 + v * 140 : 90, life: 1, v, col: type === 'crash' ? PAL.yellow : PAL.teal, decay: type === 'crash' ? .45 : 1.2 });
+    const n2 = type === 'crash' ? 70 : 15;
+    for (let i = 0; i < n2 * (.5 + v); i++){ const a = Math.random() * Math.PI; sparks.push({ x: cx, y: H * .12, vx: Math.cos(a) * (40 + Math.random() * 160), vy: Math.sin(a) * (20 + Math.random() * 60), life: .5 + Math.random() * 1.2, col: Math.random() < .5 ? PAL.yellow : '#ffffff', dust: true }); }
+  } else {
+    drums.push({ type: 'tom', x: W * (.1 + Math.random() * .8), y: H * (.25 + Math.random() * .4), r: 2, sp: 90 + v * 60, life: 1, v, col: noteColor(n + 24) });
+  }
+}
+function drawDrums(dt){
+  g.save(); g.globalCompositeOperation = 'lighter';
+  for (let i = drums.length - 1; i >= 0; i--){
+    const d = drums[i];
+    if (d.type === 'kick'){
+      d.r += d.sp * dt; d.life -= dt * 1.5;
+      g.globalAlpha = Math.max(0, d.life) * (.5 + d.v * .5); g.strokeStyle = d.col; g.lineWidth = 3 + d.v * 7 * d.life;
+      g.beginPath(); g.ellipse(d.x, d.y, d.r * 1.6, d.r * .55, 0, Math.PI, Math.PI * 2); g.stroke();
+      g.globalAlpha *= .35; g.lineWidth *= 3; g.stroke();
+    } else if (d.type === 'snare' || d.type === 'clap'){
+      d.life -= dt * (d.type === 'clap' ? 3.2 : 2.6);
+      const a = Math.max(0, d.life), L = d.len * (1.2 - a * .2);
+      g.globalAlpha = a; g.lineWidth = 1 + d.v * 2.5; g.lineCap = 'round';
+      for (let k = 0; k < d.rays; k++){
+        const an = d.rot + k / d.rays * 6.283, in0 = L * (1 - a) * .6;
+        g.strokeStyle = k % 2 ? d.col : d.col2;
+        g.beginPath(); g.moveTo(d.x + Math.cos(an) * in0, d.y + Math.sin(an) * in0); g.lineTo(d.x + Math.cos(an) * L * (k % 3 ? 1 : .6), d.y + Math.sin(an) * L * (k % 3 ? 1 : .6)); g.stroke();
+      }
+      g.fillStyle = '#ffffff'; g.globalAlpha = a * a; g.beginPath(); g.arc(d.x, d.y, 3 + d.v * 5 * a, 0, 6.283); g.fill();
+    } else if (d.type === 'ohat'){
+      d.life -= dt * 1.4; g.globalAlpha = Math.max(0, d.life) * .5; g.fillStyle = d.col;
+      for (let k = 0; k < 30; k++){ const x = d.x + (Math.random() - .5) * d.w, y = d.y + (Math.random() - .5) * 10; g.fillRect(x, y, 1.5, 1.5); }
+    } else {
+      d.r += d.sp * dt; d.life -= dt * (d.decay || 1.6);
+      const a = Math.max(0, d.life);
+      g.globalAlpha = a; g.strokeStyle = d.col; g.lineWidth = 2 + d.v * 3 * a;
+      g.beginPath(); g.arc(d.x, d.y, d.r, 0, 6.283); g.stroke();
+      if (d.type !== 'tom'){ g.globalAlpha = a * .5; g.beginPath(); g.arc(d.x, d.y, d.r * .6, 0, 6.283); g.stroke(); }
+    }
+    if (d.life <= 0) drums.splice(i, 1);
+  }
+  g.restore();
+}
 let shake = 0, flash = 0, bassPulse = 0;
 let lastKind = '';
 let lastForm = null;
@@ -336,6 +403,8 @@ function onMsg(e){
   if (sMidi.value !== 'all' && e.currentTarget.id !== sMidi.value) return;
   const [st, d1, d2] = e.data; const cmd = st & 0xf0;
   played = true;
+  // channel 10 (index 9) is drums: kicks, snares and hats get their own animations
+  if ((st & 0x0f) === 9 && (cmd === 0x90 || cmd === 0x80)){ if (cmd === 0x90 && d2 > 0) drumHit(d1, d2); return; }
   if (cmd === 0x90 && d2 > 0) noteOn(d1, d2);
   else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
   else if (cmd === 0xb0 && d1 === 64) setSustain(d2 >= 64);
@@ -433,6 +502,8 @@ addEventListener('keydown', e => {
   if (k === 'z'){ oct = Math.max(24, oct - 12); return; }
   if (k === 'x'){ oct = Math.min(96, oct + 12); return; }
   if (k === ' '){ e.preventDefault(); if (!e.repeat) setSustain(true); return; }
+  const DK = { '1': 36, '2': 38, '3': 39, '4': 42, '5': 46, '6': 45, '7': 49, '8': 51 };
+  if (DK[e.key] && !e.repeat){ played = true; drumHit(DK[e.key], e.shiftKey ? 127 : 100); return; }
   if (e.key === 'ArrowUp' || e.key === '=' || e.key === '+'){ e.preventDefault(); rate(true); return; }
   if (e.key === 'ArrowDown' || e.key === '-'){ e.preventDefault(); rate(false); return; }
   if (k === 'h' && e.shiftKey === false && !(k in KMAP)){ return; }
@@ -608,6 +679,7 @@ function frame(now){
   if (bassPulse > .02){ g.fillStyle = 'rgba(176,0,255,' + (bassPulse * .12) + ')'; g.fillRect(-4, -4, W + 8, H + 8); }
   if (audio.mid > .05){ g.fillStyle = 'rgba(125,255,58,' + (audio.mid * .08) + ')'; g.fillRect(-4, -4, W + 8, H + 8); }
 
+  drawDrums(dt);
   // rings (bass notes)
   for (let i = rings.length - 1; i >= 0; i--){
     const r = rings[i]; r.r += dt * r.sp; r.life -= dt * 1.4; r.spin += dt * 2;
