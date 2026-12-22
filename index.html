@@ -399,10 +399,7 @@ function noteOn(n, vel){
   // sparkle burst, more for loud/high notes
   const count = 4 + Math.round(v * 10 + (n > 72 ? 6 : 0));
   for (let i = 0; i < count; i++) sparks.push({ x: b.x + b.w / 2, y: KB_Y - 1, vx: (Math.random() - .5) * 60, vy: -20 - Math.random() * 70 * (.4 + v), life: .5 + Math.random() * .6, col: Math.random() < .5 ? col : PAL.lime });
-  if (n < 48 || audio.bass > .55){
-    shake = Math.max(shake, 1.5 + v * 3 + audio.bass * 2); bassPulse = Math.min(1, bassPulse + .4 + v * .4);
-    rings.push({ x: b.x + b.w / 2, y: KB_Y, r: 2, col, alt, life: 1, kind: Math.random() * 4 | 0, spin: Math.random() * 6.28, pts: 5 + (Math.random() * 7 | 0), sq: .4 + Math.random() * .6, sp: 80 + v * 120 + Math.random() * 60 });
-  }
+  // piano notes never shake the screen or fire the ring burst; only drum hits do (see drumFx)
   flash = Math.min(1, flash + v * .25);
 }
 function release(n, force){
@@ -532,8 +529,7 @@ function readAudio(){
     if (pendingHigh && now - pendingHigh.t > 140){ if (hi > pendingHigh.hi0 * .7 && hi > .15) drumFx(Math.random() < .5 ? 'crash' : 'ohat', pendingHigh.v); pendingHigh = null; }
   }
   prevSpec = { raw: fbuf.slice(), sub, lowm, mid, hi };
-  // bass hit detection
-  if (nb - audio.bass > .12 && nb > .45){ shake = Math.max(shake, 2 + nb * 3); bassPulse = Math.min(1, bassPulse + .5); }
+  // no generic bass shake here: a low piano note isn't a drum. Kicks found by onsetAudio shake via drumFx
   audio.bass += (nb - audio.bass) * .4; audio.mid += (nm - audio.mid) * .3; audio.high += (nh - audio.high) * .3;
   if (Math.random() < audio.high * .6) sparks.push({ x: Math.random() * W, y: Math.random() * (KB_Y - 10), vx: 0, vy: -6, life: .3 + Math.random() * .4, col: Math.random() < .5 ? PAL.lime : PAL.cyan });
 }
